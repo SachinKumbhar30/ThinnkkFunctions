@@ -37,10 +37,11 @@ public class Unit
             });
         }
 
+        long companyId;
         bool includeInactive;
         try
         {
-            includeInactive = await ReadUnitListRequestAsync(req);
+            (companyId, includeInactive) = await ReadUnitListRequestAsync(req);
         }
         catch (InvalidOperationException ex)
         {
@@ -83,6 +84,7 @@ public class Unit
                 CommandType = CommandType.StoredProcedure
             };
 
+            command.Parameters.Add(new SqlParameter("@CompanyId", SqlDbType.BigInt) { Value = companyId });
             command.Parameters.Add(new SqlParameter("@CustomerId", SqlDbType.BigInt) { Value = customerId });
             command.Parameters.Add(new SqlParameter("@ApplicationId", SqlDbType.Int) { Value = applicationId });
             command.Parameters.Add(new SqlParameter("@IncludeInactive", SqlDbType.Bit) { Value = includeInactive });
@@ -111,7 +113,7 @@ public class Unit
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to list units for CustomerId {CustomerId}, ApplicationId {ApplicationId}.", customerId, applicationId);
+            _logger.LogError(ex, "Failed to list units for CompanyId {CompanyId}, CustomerId {CustomerId}, ApplicationId {ApplicationId}.", companyId, customerId, applicationId);
             return new ObjectResult(new
             {
                 success = false,
@@ -526,15 +528,16 @@ public class Unit
         return request.UnitId.Value;
     }
 
-    private static async Task<bool> ReadUnitListRequestAsync(HttpRequest req)
+    private static async Task<(long companyId, bool includeInactive)> ReadUnitListRequestAsync(HttpRequest req)
     {
-        if (req.ContentLength is null or 0)
+        var request = await DeserializeRequestAsync<UnitListRequestModel>(req);
+
+        if (!request.CompanyId.HasValue || request.CompanyId.Value <= 0)
         {
-            return false;
+            throw new InvalidOperationException("CompanyId must be greater than zero.");
         }
 
-        var request = await DeserializeRequestAsync<UnitListRequestModel>(req);
-        return request.IncludeInactive ?? false;
+        return (request.CompanyId.Value, request.IncludeInactive ?? false);
     }
 
     private static async Task<T> DeserializeRequestAsync<T>(HttpRequest req)
@@ -644,6 +647,7 @@ public class Unit
 
     private sealed class UnitListRequestModel
     {
+        public long? CompanyId { get; set; }
         public bool? IncludeInactive { get; set; }
     }
 }
