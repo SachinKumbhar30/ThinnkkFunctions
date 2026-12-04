@@ -404,8 +404,8 @@ public class StockItem
             command.Parameters.Add(new SqlParameter("@CustomerId", SqlDbType.BigInt) { Value = customerId });
             command.Parameters.Add(new SqlParameter("@ApplicationId", SqlDbType.Int) { Value = applicationId });
 
-            var affectedRows = await command.ExecuteNonQueryAsync();
-            if (affectedRows <= 0)
+            await using var reader = await command.ExecuteReaderAsync();
+            if (!await reader.ReadAsync())
             {
                 return new NotFoundObjectResult(new
                 {
@@ -417,10 +417,26 @@ public class StockItem
             return new OkObjectResult(new
             {
                 success = true,
-                message = "Stock item deleted successfully."
+                message = "Stock item deleted successfully.",
+                data = new
+                {
+                    stockItemId = reader.GetInt64(reader.GetOrdinal("StockItemId")),
+                    stockItem = reader.GetString(reader.GetOrdinal("StockItem")),
+                    companyId = reader.GetInt64(reader.GetOrdinal("CompanyId")),
+                    isActive = reader.GetBoolean(reader.GetOrdinal("IsActive")),
+                    updatedAtUtc = ReadNullableDateTime(reader, "UpdatedAtUtc")
+                }
             });
         }
-        catch (SqlException ex) when (ex.Number >= 50001 && ex.Number <= 50009)
+        catch (SqlException ex) when (ex.Number == 50019)
+        {
+            return new NotFoundObjectResult(new
+            {
+                success = false,
+                message = ex.Message
+            });
+        }
+        catch (SqlException ex) when ((ex.Number >= 50001 && ex.Number <= 50009) || ex.Number == 50018)
         {
             return new BadRequestObjectResult(new
             {
@@ -506,11 +522,6 @@ public class StockItem
         });
         command.Parameters.Add(new SqlParameter("@IsDiscontinued", SqlDbType.Bit) { Value = request.IsDiscontinued ?? false });
         command.Parameters.Add(new SqlParameter("@Narration", SqlDbType.NVarChar, 250) { Value = (object?)request.Narration ?? DBNull.Value });
-
-        if (includeStockItemId)
-        {
-            command.Parameters.Add(new SqlParameter("@IsActive", SqlDbType.Bit) { Value = request.IsActive ?? true });
-        }
     }
 
     private static object MapStockItem(SqlDataReader reader)
@@ -549,7 +560,7 @@ public class StockItem
     private static async Task<StockItemUpdateRequestModel> ReadStockItemUpdateRequestAsync(HttpRequest req)
     {
         var request = await DeserializeRequestAsync<StockItemUpdateRequestModel>(req);
-        ValidateAndNormalizeStockItemRequest(request, requireStockItemId: true, requireIsActive: true, requireIsDiscontinued: true);
+        ValidateAndNormalizeStockItemRequest(request, requireStockItemId: true, requireIsActive: false, requireIsDiscontinued: true);
         return request;
     }
 
